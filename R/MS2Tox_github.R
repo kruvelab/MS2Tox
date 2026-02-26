@@ -25,7 +25,30 @@
 #' @import utils
 #' @importFrom magrittr %>%
 
+getModel <- function(LC50mode)
+{
+  modelBaseName <- if(LC50mode == "static")
+    "20211118_fish_stat_finalapplic"
+  else if(LC50mode == "flow")
+    "20211126_fish_flow_finalapplic"
+  else
+    return(NULL)
 
+  FishModel <- readRDS(system.file("models", paste0(modelBaseName, ".rds"), package = "MS2Tox"))
+
+  # patch up embedded XGBoost model, since we can't reliably serialize that with saveRDS()/readRDS() between XGBoost
+  # versions
+  expmod <- xgboost::xgb.load(system.file("models", paste0(modelBaseName, "_xgb.ubj"), package = "MS2Tox"))
+  # fill in missing metadata from the original model, which is needed for predict() to work
+  meta <- readRDS(system.file("models", paste0(modelBaseName, "_xgb.rds"), package = "MS2Tox"))
+  # HACK: we cannot directly set fields of the xgboost model, so we create a new dummy model and merge the booster and
+  # metadata.
+  newmod <- meta
+  newmod[names(expmod)] <- expmod
+  class(newmod) <- class(expmod)
+  FishModel$finalModel <- newmod
+  return(FishModel)
+}
 
 #results_static <- FishLC50Prediction(folderwithSIRIUSfiles, "static")
 #Predictions can be made either for static or flow-through mode
@@ -34,17 +57,8 @@
 FishLC50Prediction <- function(fingerprints, LC50mode = "static") {
 
   mode <- LC50mode
-  error_message = ""
-  if(mode == "static"){
-    #FishModel <- readRDS("R/20211118_fish_stat_finalapplic.rds")
-    FishModel <- readRDS(system.file("models", "20211118_fish_stat_finalapplic.rds", package = "MS2Tox"))
-  } else if(mode == "flow"){
-    #FishModel <- readRDS("R/20211126_fish_flow_finalapplic.rds")
-    FishModel <- readRDS(system.file("models","20211126_fish_flow_finalapplic.rds", package = "MS2Tox"))
-  } else{
-    error_message = 'LC50mode must be either "static" or "flow"'
-  }
-  if (error_message != 'LC50mode must be either "static" or "flow"') {
+  FishModel <- getModel(mode)
+  if (!is.null(FishModel)) {
     if (is.character(fingerprints))
       inputtable <- FpTableForPredictions(fingerprints)
     else
@@ -265,17 +279,8 @@ SiriusScoreRank1 <- function(subfolder_score, folderwithSIRIUSfiles){
 LC50fromSMILES <- function(compoundslistwithSMILES, LC50mode = "static"){
 
   mode <- LC50mode
-  error_message = ""
-  if(mode == "static"){
-    #FishModel <- readRDS("R/20211118_fish_stat_finalapplic.rds")
-    FishModel <- readRDS(system.file("models", "20211118_fish_stat_finalapplic.rds", package = "MS2Tox"))
-  } else if(mode == "flow"){
-    #FishModel <- readRDS("R/20211126_fish_flow_finalapplic.rds")
-    FishModel <- readRDS(system.file("models","20211126_fish_flow_finalapplic.rds", package = "MS2Tox"))
-  } else{
-    error_message = 'LC50mode must be either "static" or "flow"'
-  }
-  if (error_message != 'LC50mode must be either "static" or "flow"') {
+  FishModel <- getModel(mode)
+  if (!is.null(FishModel)) {
 
     inputtable <- SMILESFingerprints(compoundslistwithSMILES)
     predictions <- inputtable %>%
